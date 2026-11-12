@@ -118,6 +118,12 @@ FALLBACK_ENTITIES: List[Dict[str, Any]] = [
         "domain": "input_boolean",
         "state": "off",
     },
+    {
+        "entity_id": "binary_sensor.sensor_lluvia_water_leak",
+        "friendly_name": "Sensor de Lluvia",
+        "domain": "binary_sensor",
+        "state": "off",
+    },
 ]
 
 

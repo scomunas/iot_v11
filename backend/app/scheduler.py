@@ -42,7 +42,7 @@ try:
         db_list_heating_calendar,
         db_resolve_current_heating_map,
     )
-    from app.homeassistant import call_homeassistant_service
+    from app.homeassistant import call_homeassistant_service, get_entity_state
 except ImportError:
     from database import (
         db_add_heating_history,
@@ -75,7 +75,7 @@ except ImportError:
         db_list_heating_calendar,
         db_resolve_current_heating_map,
     )
-    from homeassistant import call_homeassistant_service
+    from homeassistant import call_homeassistant_service, get_entity_state
 
 logger = logging.getLogger(__name__)
 
@@ -173,6 +173,56 @@ async def fn_start_irrigation(
     return msg
 
 
+def check_rain_detected() -> Optional[Dict[str, Any]]:
+    """
+    Check if rain is detected on any device configured with type='rain' in the devices table.
+    Queries the current state of each rain entity from Home Assistant (or fallback entities).
+    Returns a dict with device and state details if rain is detected, else None.
+    """
+    try:
+        rain_devices = db_list_devices(device_type="rain")
+    except Exception as exc:
+        logger.warning("[check_rain_detected] Error querying rain devices: %s", exc)
+        return None
+
+    if not rain_devices:
+        return None
+
+    for dev in rain_devices:
+        entity_id = dev.get("entity_id")
+        if not entity_id:
+            continue
+        try:
+            state = get_entity_state(entity_id)
+        except Exception as exc:
+            logger.debug("[check_rain_detected] Failed to get state for entity '%s': %s", entity_id, exc)
+            state = None
+
+        if state is None:
+            continue
+
+        norm = str(state).strip().lower()
+        # Home Assistant binary_sensor states (wet, leak, moisture) or general sensors
+        is_raining = norm in ("on", "wet", "rain", "raining", "detected", "true", "1")
+        if not is_raining:
+            try:
+                # Sensor with precipitation rate > 0 mm/h
+                is_raining = float(norm) > 0.0
+            except (ValueError, TypeError):
+                pass
+
+        if is_raining:
+            dev_name = dev.get("name") or entity_id
+            return {
+                "device_id": dev.get("id"),
+                "name": dev_name,
+                "entity_id": entity_id,
+                "state": state,
+            }
+
+    return None
+
+
 async def fn_move_blind(
     schedule_id: Optional[int] = None,
     name: Optional[str] = None,
@@ -185,6 +235,7 @@ async def fn_move_blind(
     Receives in data parameters: entity (or entity_id), position, and optional not_before ("HH:MM").
     If not_before is provided and its hour is after current local time, defers execution by
     creating a one-time schedule for today at the indicated hour (with not_before blank).
+    Otherwise, checks rain sensors; if rain is detected on any configured rain device, movement is cancelled.
     Otherwise, moves blind to target position (0-100%) immediately.
     """
     import json
@@ -267,6 +318,17 @@ async def fn_move_blind(
                     return msg
         except Exception as exc:
             logger.warning("[move_blind] Error checking not_before='%s': %s. Moving blind now.", not_before_str, exc)
+
+    # Check if rain is detected over any configured rain devices
+    if not params.get("ignore_rain") and not params.get("force"):
+        rain_info = check_rain_detected()
+        if rain_info:
+            msg = (
+                f"Blind '{entity_id}' movement cancelled: Rain detected on '{rain_info['name']}' "
+                f"({rain_info['entity_id']}, state: '{rain_info['state']}')."
+            )
+            logger.warning("[move_blind] %s", msg)
+            return msg
 
     domain = entity_id.split(".")[0] if "." in entity_id else "cover"
 
@@ -1097,7 +1159,7 @@ SYSTEM_FUNCTIONS: Dict[str, Dict[str, Any]] = {
     "move_blind": {
         "id": "move_blind",
         "name": "Move Blind",
-        "description": "Moves blind/cover entity to target position (0-100%)",
+        "description": "Moves blind/cover entity to target position (0-100%). Cancels movement if rain is detected on any configured rain device",
         "handler": fn_move_blind,
     },
     "add_holiday": {
