@@ -212,6 +212,43 @@ describe('HeatingComponent', () => {
     expect(colorsUsed.size).toBe(2);
   });
 
+  it('should scale bar height proportionally to ON percentage within a 30-minute bucket', () => {
+    const now = Date.now();
+    // Place all samples inside the same 30-minute bucket (e.g., 45m..31m ago, or 20m..5m ago)
+    const bucketOffsetMin = 15;
+    const iso = (minsAgo: number) => new Date(now - minsAgo * 60000).toISOString();
+    component.historyData.set({
+      hours: 48,
+      temperature_samples: [],
+      actuator_samples: [
+        // 2 on, 2 off => 50% ON (15 min of 30 min)
+        { id: 1, recorded_at: iso(bucketOffsetMin + 4), kind: 'actuator', entity_id: 'switch.boiler', name: 'Boiler', temperature: null, state: 'on' },
+        { id: 2, recorded_at: iso(bucketOffsetMin + 3), kind: 'actuator', entity_id: 'switch.boiler', name: 'Boiler', temperature: null, state: 'on' },
+        { id: 3, recorded_at: iso(bucketOffsetMin + 2), kind: 'actuator', entity_id: 'switch.boiler', name: 'Boiler', temperature: null, state: 'off' },
+        { id: 4, recorded_at: iso(bucketOffsetMin + 1), kind: 'actuator', entity_id: 'switch.boiler', name: 'Boiler', temperature: null, state: 'off' },
+        // 4 on, 0 off => 100% ON (30 min of 30 min)
+        { id: 5, recorded_at: iso(bucketOffsetMin + 4), kind: 'actuator', entity_id: 'climate.rad', name: 'Radiator', temperature: null, state: 'on' },
+        { id: 6, recorded_at: iso(bucketOffsetMin + 3), kind: 'actuator', entity_id: 'climate.rad', name: 'Radiator', temperature: null, state: 'on' },
+        { id: 7, recorded_at: iso(bucketOffsetMin + 2), kind: 'actuator', entity_id: 'climate.rad', name: 'Radiator', temperature: null, state: 'on' },
+        { id: 8, recorded_at: iso(bucketOffsetMin + 1), kind: 'actuator', entity_id: 'climate.rad', name: 'Radiator', temperature: null, state: 'on' },
+      ],
+      actuators: [
+        { entity_id: 'switch.boiler', name: 'Boiler', raw_state: 'on', state: 'on' },
+        { entity_id: 'climate.rad', name: 'Radiator', raw_state: 'on', state: 'on' },
+      ],
+    });
+
+    const chart = component.historyChart()!;
+    expect(chart.bars.length).toBe(2);
+    const [boilerBar, radBar] = chart.bars;
+    const unitH = (chart.plotH * 0.3) / 2;
+    expect(boilerBar.h).toBeCloseTo(unitH * 0.5, 5);
+    expect(radBar.h).toBeCloseTo(unitH, 5);
+    // Stacked flush: radiator bar bottom equals boiler bar top
+    expect(radBar.y + radBar.h).toBeCloseTo(boilerBar.y, 5);
+    expect(boilerBar.title).toContain('50% (~15 min)');
+  });
+
   it('should expose current heater actuator states', () => {
     const acts = component.heaterActuators();
     expect(acts.length).toBe(2);

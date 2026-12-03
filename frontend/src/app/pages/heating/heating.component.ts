@@ -131,7 +131,7 @@ export class HeatingComponent implements OnInit {
       return { y: yOf(v), label: v.toFixed(0) };
     });
 
-    // ---- Stacked bars: heater actuators ON per 30-minute bucket ----
+    // ---- Stacked bars: heater actuators ON percentage per 30-minute bucket ----
     const actuatorIds = this.chartActuatorIds();
     const N = Math.max(actuatorIds.length, 1);
     const bucketMs = 30 * 60 * 1000;
@@ -141,30 +141,39 @@ export class HeatingComponent implements OnInit {
     const bucketW = plotW / nBuckets;
     const baseY = pad.top + plotH;
 
-    const lastStateInBucket = new Map<string, 'on' | 'off'>(); // key: `${bucket}|${entity}`
+    const bucketStats = new Map<string, { on: number; total: number }>(); // key: `${bucket}|${entity}`
     for (const s of data.actuator_samples) {
       const t = new Date(s.recorded_at).getTime();
       if (t < start || !s.state) continue;
       const b = Math.min(nBuckets - 1, Math.floor((t - start) / bucketMs));
-      lastStateInBucket.set(`${b}|${s.entity_id}`, s.state);
+      const key = `${b}|${s.entity_id}`;
+      const stat = bucketStats.get(key) ?? { on: 0, total: 0 };
+      stat.total += 1;
+      if (s.state === 'on') stat.on += 1;
+      bucketStats.set(key, stat);
     }
     const bars: Array<{ x: number; y: number; w: number; h: number; color: string; title: string }> = [];
     for (let b = 0; b < nBuckets; b++) {
-      let stacked = 0;
+      let stackedH = 0;
       actuatorIds.forEach((id, idx) => {
-        if (lastStateInBucket.get(`${b}|${id}`) !== 'on') return;
+        const stat = bucketStats.get(`${b}|${id}`);
+        if (!stat || stat.on === 0) return;
+        const fraction = stat.on / stat.total;
+        const h = fraction * unitH;
         const color = HeatingComponent.ACTUATOR_COLORS[idx % HeatingComponent.ACTUATOR_COLORS.length];
         const label = data.actuators.find((a) => a.entity_id === id)?.name || id;
         const bucketStart = start + b * bucketMs;
+        const pct = Math.round(fraction * 100);
+        const mins = Math.round(fraction * 30);
         bars.push({
           x: pad.left + b * bucketW + 1,
-          y: baseY - (stacked + 1) * unitH,
+          y: baseY - stackedH - h,
           w: Math.max(bucketW - 2, 1),
-          h: unitH,
+          h,
           color,
-          title: `${label}: ON — ${new Date(bucketStart).toLocaleString()}`,
+          title: `${label}: ON ${pct}% (~${mins} min) — ${new Date(bucketStart).toLocaleString()}`,
         });
-        stacked++;
+        stackedH += h;
       });
     }
     const rightTicks = Array.from({ length: N + 1 }, (_, i) => ({
