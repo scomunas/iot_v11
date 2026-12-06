@@ -38,7 +38,11 @@ export class DashboardComponent implements OnInit {
   readonly heatingState = signal<'on' | 'off'>('off');
   readonly activeMapName = signal<string>('None');
   readonly activeMap = signal<HeatingMap | null>(null);
+  readonly heatingMaps = signal<HeatingMap[]>([]);
   readonly heatingMapsCount = signal<number>(0);
+  readonly isOverrideActive = signal<boolean>(false);
+  readonly overrideUntil = signal<string | null>(null);
+  readonly switchingMap = signal<boolean>(false);
   readonly calendarSlotsCount = signal<number>(0);
   readonly temperatureDevices = signal<DeviceItem[]>([]);
 
@@ -122,6 +126,8 @@ export class DashboardComponent implements OnInit {
           this.activeMap.set(resp.active_map);
           this.activeMapName.set(resp.active_map.name);
         }
+        this.isOverrideActive.set(Boolean(resp.is_override_active));
+        this.overrideUntil.set(resp.override_until ?? null);
       },
       error: (err) => {
         console.error('Failed to load heating status:', err);
@@ -131,6 +137,7 @@ export class DashboardComponent implements OnInit {
     // 2. Load Heating Maps
     this.heatingService.getHeatingMaps().subscribe({
       next: (resp) => {
+        this.heatingMaps.set(resp.maps || []);
         this.heatingMapsCount.set(resp.maps?.length || 0);
         const active = resp.maps?.find((m) => m.id === resp.active_map_id);
         if (active) {
@@ -140,6 +147,10 @@ export class DashboardComponent implements OnInit {
           if (this.activeMapName() === 'None') {
             this.activeMapName.set(active.name);
           }
+        }
+        if (resp.is_override_active !== undefined) {
+          this.isOverrideActive.set(Boolean(resp.is_override_active));
+          this.overrideUntil.set(resp.override_until ?? null);
         }
       },
       error: (err) => {
@@ -251,6 +262,53 @@ export class DashboardComponent implements OnInit {
           next: (r) => this.heatingState.set(r.state || 'off'),
           error: () => {}
         });
+        setTimeout(() => this.errorMessage.set(null), 5000);
+      }
+    });
+  }
+
+  onSelectHeatingMap(mapIdValue: string | number): void {
+    const mapId = Number(mapIdValue);
+    if (!mapId || mapId === this.activeMap()?.id) return;
+
+    this.switchingMap.set(true);
+    this.heatingService.activateHeatingMap(mapId).subscribe({
+      next: (res) => {
+        this.switchingMap.set(false);
+        if (res.active_map) {
+          this.activeMap.set(res.active_map);
+          this.activeMapName.set(res.active_map.name);
+        }
+        this.isOverrideActive.set(Boolean(res.is_override_active));
+        this.overrideUntil.set(res.override_until ?? null);
+        this.successMessage.set(res.message || `Heating map changed to '${res.active_map?.name}'.`);
+        setTimeout(() => this.successMessage.set(null), 3500);
+      },
+      error: (err) => {
+        this.switchingMap.set(false);
+        this.errorMessage.set(err.error?.detail || err.message || 'Failed to switch heating map');
+        setTimeout(() => this.errorMessage.set(null), 5000);
+      }
+    });
+  }
+
+  clearMapOverride(): void {
+    this.switchingMap.set(true);
+    this.heatingService.clearHeatingOverride().subscribe({
+      next: (res) => {
+        this.switchingMap.set(false);
+        if (res.active_map) {
+          this.activeMap.set(res.active_map);
+          this.activeMapName.set(res.active_map.name);
+        }
+        this.isOverrideActive.set(false);
+        this.overrideUntil.set(null);
+        this.successMessage.set(res.message || 'Returned to scheduled heating map.');
+        setTimeout(() => this.successMessage.set(null), 3500);
+      },
+      error: (err) => {
+        this.switchingMap.set(false);
+        this.errorMessage.set(err.error?.detail || err.message || 'Failed to clear override');
         setTimeout(() => this.errorMessage.set(null), 5000);
       }
     });

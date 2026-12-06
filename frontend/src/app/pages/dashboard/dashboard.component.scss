@@ -323,6 +323,55 @@
     font-weight: 600;
     color: var(--text-primary);
   }
+
+  .map-select {
+    flex: 1;
+    background: transparent;
+    border: none;
+    color: var(--text-primary);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    cursor: pointer;
+    outline: none;
+    padding: 0.1rem 0.25rem;
+
+    option {
+      background: #1e293b;
+      color: #f8fafc;
+    }
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+  }
+}
+
+.override-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  padding: 0.12rem 0.45rem;
+  border-radius: 9999px;
+
+  .override-clear-btn {
+    background: none;
+    border: none;
+    color: #fbbf24;
+    font-size: 0.9rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 0.1rem;
+
+    &:hover {
+      color: #fff;
+    }
+  }
 }
 
 /* ───── Alarm Card Blocks ───── */

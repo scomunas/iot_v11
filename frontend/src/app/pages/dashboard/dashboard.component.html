@@ -79,14 +79,40 @@
       </div>
 
       <div class="card-body">
-        <!-- Active Map Indicator -->
+        <!-- Active Map Indicator / Override Selector -->
         <div class="feature-block active-map-block">
           <div class="block-label-row">
             <span class="block-label">Active Heating Map</span>
+            @if (isOverrideActive()) {
+              <span class="override-badge" title="Manual override active until next scheduled change">
+                Manual @if (overrideUntil()) { until {{ overrideUntil() | date:'shortTime' }} }
+                <button
+                  type="button"
+                  class="override-clear-btn"
+                  (click)="clearMapOverride()"
+                  [disabled]="switchingMap()"
+                  title="Return to weekly schedule"
+                >&times;</button>
+              </span>
+            }
           </div>
           <div class="active-map-pill">
             <span class="map-dot" [class.active-dot]="heatingState() === 'on'"></span>
-            <span class="map-name">{{ activeMapName() }}</span>
+            @if (heatingMaps().length > 0) {
+              <select
+                class="map-select"
+                [ngModel]="activeMap()?.id ?? ''"
+                (ngModelChange)="onSelectHeatingMap($event)"
+                [disabled]="switchingMap()"
+                aria-label="Select active heating map"
+              >
+                @for (m of heatingMaps(); track m.id) {
+                  <option [ngValue]="m.id">{{ m.name }}</option>
+                }
+              </select>
+            } @else {
+              <span class="map-name">{{ activeMapName() }}</span>
+            }
           </div>
         </div>
 

@@ -29,6 +29,20 @@ describe('DashboardComponent', () => {
       getHeatingMaps: () => of({ maps: [{ id: 1, name: 'Comfort' }, { id: 2, name: 'Eco' }], active_map_id: 1, default_map_id: 1 }),
       getHeatingCalendar: () => of({ calendar: [{ id: 1, day_of_week: 1, start_time: '08:00', end_time: '22:00', map_id: 1 }] }),
       setHeatingState: (payload: any) => of({ status: 'success', state: { state: payload.action } }),
+      activateHeatingMap: vi.fn().mockImplementation((id: number) => of({
+        message: 'Activated',
+        state: { active_map_id: id },
+        active_map: { id, name: id === 2 ? 'Eco' : 'Comfort', rules: {} },
+        is_override_active: id === 2,
+        override_until: id === 2 ? '2026-12-06T10:00:00+01:00' : null,
+      })),
+      clearHeatingOverride: vi.fn().mockReturnValue(of({
+        message: 'Cleared',
+        state: { active_map_id: 1 },
+        active_map: { id: 1, name: 'Comfort', rules: {} },
+        is_override_active: false,
+        override_until: null,
+      })),
     };
 
     mockSettingsService = {
@@ -214,5 +228,19 @@ describe('DashboardComponent', () => {
     expect(component.getPositionLabel(0)).toBe('0% (Closed)');
     expect(component.getPositionLabel(100)).toBe('100% (Open)');
     expect(component.getPositionLabel(50)).toBe('50%');
+  });
+
+  it('should switch active heating map via dropdown and clear override', () => {
+    component.onSelectHeatingMap(2);
+    expect(mockHeatingService.activateHeatingMap).toHaveBeenCalledWith(2);
+    expect(component.activeMapName()).toBe('Eco');
+    expect(component.isOverrideActive()).toBe(true);
+    expect(component.overrideUntil()).toBe('2026-12-06T10:00:00+01:00');
+
+    component.clearMapOverride();
+    expect(mockHeatingService.clearHeatingOverride).toHaveBeenCalled();
+    expect(component.activeMapName()).toBe('Comfort');
+    expect(component.isOverrideActive()).toBe(false);
+    expect(component.overrideUntil()).toBeNull();
   });
 });

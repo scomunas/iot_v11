@@ -345,15 +345,41 @@
           </div>
         </div>
 
-        <!-- Active Heating Map Center Bubble -->
+        <!-- Active Heating Map Center Bubble / Dropdown -->
         <div class="header-active-map-center">
           <div class="active-map-bubble">
             <span
               class="active-bubble-dot"
-              [style.background-color]="getMapColor(calendarResolvedMap()?.id || activeMapId())"
+              [style.background-color]="getMapColor(activeMapId() || calendarResolvedMap()?.id)"
             ></span>
             <span class="active-bubble-label">Active Map:</span>
-            <strong class="active-bubble-name">{{ calendarResolvedMap()?.name || activeMap()?.name || 'Default' }}</strong>
+            @if (heatingMaps().length > 0) {
+              <select
+                class="active-bubble-select"
+                [ngModel]="activeMapId() || calendarResolvedMap()?.id || ''"
+                (ngModelChange)="onSelectActiveMap($event)"
+                [disabled]="switchingMap()"
+                aria-label="Select active heating map"
+              >
+                @for (m of heatingMaps(); track m.id) {
+                  <option [ngValue]="m.id">{{ m.name }}</option>
+                }
+              </select>
+            } @else {
+              <strong class="active-bubble-name">{{ calendarResolvedMap()?.name || activeMap()?.name || 'Default' }}</strong>
+            }
+            @if (isOverrideActive()) {
+              <span class="override-pill" title="Manual override active until next scheduled change">
+                Manual @if (overrideUntil()) { until {{ overrideUntil() | date:'shortTime' }} }
+                <button
+                  type="button"
+                  class="override-clear-btn"
+                  (click)="clearMapOverride()"
+                  [disabled]="switchingMap()"
+                  title="Return to weekly schedule"
+                >&times;</button>
+              </span>
+            }
           </div>
         </div>
 

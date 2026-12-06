@@ -114,6 +114,15 @@ describe('HeatingComponent', () => {
         message: 'Map activated',
         state: { active_map_id: 1 },
         active_map: mockHeatingMap,
+        is_override_active: true,
+        override_until: '2026-12-06T10:00:00+01:00',
+      })),
+      clearHeatingOverride: vi.fn().mockReturnValue(of({
+        message: 'Returned to schedule',
+        state: { active_map_id: 1 },
+        active_map: mockHeatingMap,
+        is_override_active: false,
+        override_until: null,
       })),
       setDefaultHeatingMap: vi.fn().mockReturnValue(of({
         message: 'Map set as default',
@@ -295,8 +304,17 @@ describe('HeatingComponent', () => {
   });
 
   it('should activate a heating map', () => {
+    mockHeatingService.getHeatingState.mockReturnValueOnce(of({
+      ...mockHeatingStatusResponse,
+      is_override_active: true,
+      override_until: '2026-12-06T10:00:00+01:00',
+    }));
     component.activateMap(mockHeatingMap);
     expect(mockHeatingService.activateHeatingMap).toHaveBeenCalledWith(1);
+    expect(component.isOverrideActive()).toBe(true);
+    component.clearMapOverride();
+    expect(mockHeatingService.clearHeatingOverride).toHaveBeenCalled();
+    expect(component.isOverrideActive()).toBe(false);
   });
 
   it('should set default heating map', () => {

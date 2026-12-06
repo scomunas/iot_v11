@@ -60,6 +60,10 @@ try:
         db_set_heating_calendar_day,
         db_set_heating_calendar_bulk,
         db_resolve_current_heating_map,
+        db_resolve_scheduled_heating_map,
+        db_get_next_heating_calendar_change,
+        db_set_heating_map_override,
+        db_clear_heating_map_override,
         db_list_holidays,
         db_list_schedules,
         db_list_use_cases,
@@ -130,6 +134,10 @@ except ImportError:
         db_set_heating_calendar_day,
         db_set_heating_calendar_bulk,
         db_resolve_current_heating_map,
+        db_resolve_scheduled_heating_map,
+        db_get_next_heating_calendar_change,
+        db_set_heating_map_override,
+        db_clear_heating_map_override,
         db_list_holidays,
         db_list_schedules,
         db_list_use_cases,
@@ -1481,6 +1489,8 @@ def get_heating_state(_: str = Security(verify_api_key)):
         "updated_at": state_info.get("updated_at"),
         "active_map_id": state_info.get("active_map_id"),
         "active_map": state_info.get("active_map"),
+        "is_override_active": bool(state_info.get("is_override_active")),
+        "override_until": state_info.get("override_until"),
         "devices": [],
         "temperature_devices": temp_devices,
         "pending_resume_schedules": pending_resumes,
@@ -1688,6 +1698,8 @@ def list_heating_maps(_: str = Security(verify_api_key)):
         "maps": maps,
         "active_map_id": state.get("active_map_id"),
         "default_map_id": default_map["id"] if default_map else None,
+        "is_override_active": bool(state.get("is_override_active")),
+        "override_until": state.get("override_until"),
     }
 
 
@@ -1755,16 +1767,50 @@ def delete_heating_map(map_id: int, _: str = Security(verify_api_key)):
 
 @api_v1.post("/heating/maps/{map_id}/activate")
 def activate_heating_map_endpoint(map_id: int, _: str = Security(verify_api_key)):
-    """Set a heating map as the currently active heating map."""
+    """Set a heating map as active until the next scheduled calendar change (or resume schedule if already scheduled)."""
     existing = db_get_heating_map(map_id)
     if not existing:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Heating map #{map_id} not found")
 
-    updated_state = db_set_active_heating_map(map_id)
+    now_local = datetime.now(APP_TIMEZONE)
+    scheduled_map = db_resolve_scheduled_heating_map(now_local)
+    if scheduled_map and scheduled_map.get("id") == map_id:
+        db_clear_heating_map_override()
+        updated_state = db_set_active_heating_map(map_id)
+        msg = f"Heating map '{existing['name']}' matches the current schedule and is now active"
+    else:
+        override_until = db_get_next_heating_calendar_change(now_local)
+        updated_state = db_set_heating_map_override(map_id, override_until)
+        if override_until:
+            msg = f"Heating map '{existing['name']}' activated until {override_until.strftime('%H:%M')}"
+        else:
+            msg = f"Heating map '{existing['name']}' is now the active map"
+
     return {
-        "message": f"Heating map '{existing['name']}' is now the active map",
+        "message": msg,
         "state": updated_state,
         "active_map": existing,
+        "is_override_active": bool(updated_state.get("is_override_active")),
+        "override_until": updated_state.get("override_until"),
+    }
+
+
+@api_v1.delete("/heating/override")
+def clear_heating_override_endpoint(_: str = Security(verify_api_key)):
+    """Cancel any manual heating map override and immediately resume the weekly calendar schedule."""
+    db_clear_heating_map_override()
+    now_local = datetime.now(APP_TIMEZONE)
+    scheduled_map = db_resolve_current_heating_map(now_local)
+    if scheduled_map:
+        updated_state = db_set_active_heating_map(scheduled_map["id"])
+    else:
+        updated_state = db_get_heating_state()
+    return {
+        "message": f"Resumed scheduled heating map '{scheduled_map['name']}'" if scheduled_map else "Override cleared",
+        "state": updated_state,
+        "active_map": scheduled_map,
+        "is_override_active": False,
+        "override_until": None,
     }
 
 
@@ -1824,10 +1870,13 @@ def get_heating_calendar(_: str = Security(verify_api_key)):
 
     slots = db_list_heating_calendar()
     resolved_map = db_resolve_current_heating_map(now_local)
+    state_info = db_get_heating_state()
 
     return {
         "calendar": slots,
         "resolved_map": resolved_map,
+        "is_override_active": bool(state_info.get("is_override_active")),
+        "override_until": state_info.get("override_until"),
         "current_time": now_local.strftime("%H:%M"),
         "current_date": date_str,
         "current_day_of_week": current_dow,

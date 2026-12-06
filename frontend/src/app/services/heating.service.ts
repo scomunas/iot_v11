@@ -13,6 +13,8 @@ export interface HeatingStatusResponse {
   updated_at?: string;
   active_map_id?: number | null;
   active_map?: HeatingMap | null;
+  is_override_active?: boolean;
+  override_until?: string | null;
   devices?: DeviceItem[];
   temperature_devices?: DeviceItem[];
   pending_resume_schedules?: Schedule[];
@@ -44,6 +46,8 @@ export interface HeatingMapsResponse {
   maps: HeatingMap[];
   active_map_id: number | null;
   default_map_id: number | null;
+  is_override_active?: boolean;
+  override_until?: string | null;
 }
 
 export interface HeatingMapPayload {
@@ -73,6 +77,8 @@ export interface HeatingCalendarDay {
 export interface HeatingCalendarResponse {
   calendar: HeatingCalendarSlot[];
   resolved_map: HeatingMap | null;
+  is_override_active?: boolean;
+  override_until?: string | null;
   current_time: string;
   current_date: string;
   current_day_of_week: number;
@@ -207,12 +213,40 @@ export class HeatingService {
     });
   }
 
-  activateHeatingMap(id: number): Observable<{ message: string; state: any; active_map: HeatingMap }> {
-    return this.http.post<{ message: string; state: any; active_map: HeatingMap }>(
+  activateHeatingMap(id: number): Observable<{
+    message: string;
+    state: any;
+    active_map: HeatingMap;
+    is_override_active?: boolean;
+    override_until?: string | null;
+  }> {
+    return this.http.post<{
+      message: string;
+      state: any;
+      active_map: HeatingMap;
+      is_override_active?: boolean;
+      override_until?: string | null;
+    }>(
       `${environment.backendUrl}/heating/maps/${id}/activate`,
       {},
       { headers: this.headers }
     );
+  }
+
+  clearHeatingOverride(): Observable<{
+    message: string;
+    state: any;
+    active_map: HeatingMap | null;
+    is_override_active?: boolean;
+    override_until?: string | null;
+  }> {
+    return this.http.delete<{
+      message: string;
+      state: any;
+      active_map: HeatingMap | null;
+      is_override_active?: boolean;
+      override_until?: string | null;
+    }>(`${environment.backendUrl}/heating/override`, { headers: this.headers });
   }
 
   setDefaultHeatingMap(id: number): Observable<{ message: string; map: HeatingMap }> {

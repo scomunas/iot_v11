@@ -362,6 +362,9 @@ def test_heating_full_flow(mock_ha_call, mock_sched_call, mock_ha_state):
             assert mon_slots[2]["start_time"] == "20:00" and mon_slots[2]["end_time"] == "24:00"
             print("PASS: PUT /heating/calendar/day configured parts of day and replicated to Tue/Wed")
 
+            # Clear manual override from 10.3 before testing pure calendar resolution
+            client.delete("/heating/override", headers=headers)
+
             # Test calendar resolution directly
             from app.database import db_resolve_current_heating_map
             dt_morning = datetime(2026, 10, 26, 6, 30)  # Monday 06:30
@@ -467,6 +470,55 @@ def test_heating_full_flow(mock_ha_call, mock_sched_call, mock_ha_state):
             # 13. Test that backend restart preserves heating state dynamically driven by helper entity
             client.post("/heating/state", json={"action": "on"}, headers=headers)
             assert client.get("/heating/state", headers=headers).json()["state"] == "on"
+
+            # 14. Test manual heating map override until next scheduled calendar change
+            from zoneinfo import ZoneInfo
+            from app.database import (
+                db_create_heating_map,
+                db_set_heating_calendar_day,
+                db_get_next_heating_calendar_change,
+                db_set_heating_map_override,
+                db_resolve_current_heating_map,
+                db_clear_heating_map_override,
+                db_delete_heating_map,
+            )
+
+            tz = ZoneInfo("Europe/Madrid")
+            night_m = db_create_heating_map(name="TestNightOverride", rules={})
+            normal_m = db_create_heating_map(name="TestNormalOverride", rules={})
+            day_m = db_create_heating_map(name="TestDayOverride", rules={})
+            try:
+                # Set Monday (day 0): 01:00-10:00 Night, 10:00-23:00 Day
+                db_set_heating_calendar_day(0, [
+                    {"start_time": "01:00", "end_time": "10:00", "map_id": night_m["id"]},
+                    {"start_time": "10:00", "end_time": "23:00", "map_id": day_m["id"]},
+                ])
+                dt_8am = datetime(2026, 12, 7, 8, 0, tzinfo=tz)   # Monday 08:00
+                dt_930am = datetime(2026, 12, 7, 9, 30, tzinfo=tz)  # Monday 09:30
+                dt_10am = datetime(2026, 12, 7, 10, 0, tzinfo=tz)  # Monday 10:00
+
+                next_change = db_get_next_heating_calendar_change(dt_8am)
+                assert next_change is not None and next_change.hour == 10 and next_change.minute == 0
+
+                db_set_heating_map_override(normal_m["id"], next_change)
+                assert db_resolve_current_heating_map(dt_930am)["id"] == normal_m["id"]
+                # At 10:00, override expires and switches to Day
+                assert db_resolve_current_heating_map(dt_10am)["id"] == day_m["id"]
+
+                # Test API activate + DELETE /heating/override
+                act_ov_resp = client.post(f"/heating/maps/{normal_m['id']}/activate", headers=headers)
+                assert act_ov_resp.status_code == 200
+                del_ov_resp = client.delete("/heating/override", headers=headers)
+                assert del_ov_resp.status_code == 200
+                assert del_ov_resp.json()["is_override_active"] is False
+                print("PASS: Manual heating map override expires at next schedule change and can be cleared")
+            finally:
+                db_clear_heating_map_override()
+                for m_id in (night_m["id"], normal_m["id"], day_m["id"]):
+                    try:
+                        db_delete_heating_map(m_id)
+                    except Exception:
+                        pass
 
         finally:
             # Restore original settings

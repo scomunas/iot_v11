@@ -238,6 +238,9 @@ export class HeatingComponent implements OnInit {
   readonly activeMapId = signal<number | null>(null);
   readonly defaultMapId = signal<number | null>(null);
   readonly activeMap = signal<HeatingMap | null>(null);
+  readonly isOverrideActive = signal<boolean>(false);
+  readonly overrideUntil = signal<string | null>(null);
+  readonly switchingMap = signal<boolean>(false);
 
   // Weekly Heating Calendar Signals
   readonly calendarSlots = signal<HeatingCalendarSlot[]>([]);
@@ -472,6 +475,8 @@ export class HeatingComponent implements OnInit {
         this.updatedAt.set(res.updated_at ?? null);
         this.activeMapId.set(res.active_map_id ?? null);
         this.activeMap.set(res.active_map ?? null);
+        this.isOverrideActive.set(Boolean(res.is_override_active));
+        this.overrideUntil.set(res.override_until ?? null);
         this.heatingDevices.set([]);
         this.temperatureDevices.set(res.temperature_devices || []);
         this.pendingResumeSchedules.set(res.pending_resume_schedules || []);
@@ -490,6 +495,10 @@ export class HeatingComponent implements OnInit {
         this.heatingMaps.set(res.maps || []);
         this.activeMapId.set(res.active_map_id);
         this.defaultMapId.set(res.default_map_id);
+        if (res.is_override_active !== undefined) {
+          this.isOverrideActive.set(Boolean(res.is_override_active));
+          this.overrideUntil.set(res.override_until ?? null);
+        }
       },
       error: (err) => {
         console.error('Failed to load heating maps', err);
@@ -503,6 +512,10 @@ export class HeatingComponent implements OnInit {
       next: (resp) => {
         this.calendarSlots.set(resp.calendar || []);
         this.calendarResolvedMap.set(resp.resolved_map || null);
+        if (resp.is_override_active !== undefined) {
+          this.isOverrideActive.set(Boolean(resp.is_override_active));
+          this.overrideUntil.set(resp.override_until ?? null);
+        }
         this.calendarCurrentTime.set(resp.current_time || '00:00');
         this.calendarCurrentDate.set(resp.current_date || '');
         this.calendarCurrentDayOfWeek.set(resp.current_day_of_week ?? 0);
@@ -969,15 +982,52 @@ export class HeatingComponent implements OnInit {
   }
 
   activateMap(map: HeatingMap): void {
+    this.switchingMap.set(true);
     this.heatingService.activateHeatingMap(map.id).subscribe({
       next: (res) => {
+        this.switchingMap.set(false);
         this.showSuccess(res.message || `Active heating map set to '${map.name}'.`);
         this.activeMapId.set(map.id);
         this.activeMap.set(map);
+        this.calendarResolvedMap.set(map);
+        this.isOverrideActive.set(Boolean(res.is_override_active));
+        this.overrideUntil.set(res.override_until ?? null);
         this.loadState();
       },
       error: (err) => {
+        this.switchingMap.set(false);
         alert(`Failed to activate map: ${err.error?.detail || err.message}`);
+      }
+    });
+  }
+
+  onSelectActiveMap(mapIdValue: string | number): void {
+    const mapId = Number(mapIdValue);
+    if (!mapId) return;
+    const found = this.heatingMaps().find((m) => m.id === mapId);
+    if (found) {
+      this.activateMap(found);
+    }
+  }
+
+  clearMapOverride(): void {
+    this.switchingMap.set(true);
+    this.heatingService.clearHeatingOverride().subscribe({
+      next: (res) => {
+        this.switchingMap.set(false);
+        this.isOverrideActive.set(false);
+        this.overrideUntil.set(null);
+        if (res.active_map) {
+          this.activeMapId.set(res.active_map.id);
+          this.activeMap.set(res.active_map);
+          this.calendarResolvedMap.set(res.active_map);
+        }
+        this.showSuccess(res.message || 'Returned to weekly heating schedule.');
+        this.loadState();
+      },
+      error: (err) => {
+        this.switchingMap.set(false);
+        alert(`Failed to clear override: ${err.error?.detail || err.message}`);
       }
     });
   }

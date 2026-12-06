@@ -194,6 +194,8 @@ def init_db() -> None:
                 id INTEGER PRIMARY KEY CHECK(id = 1),
                 deactivated_until TEXT,
                 active_map_id INTEGER,
+                override_map_id INTEGER,
+                override_until TEXT,
                 updated_at TEXT NOT NULL
             );
             """
@@ -268,6 +270,13 @@ def init_db() -> None:
         elif "active_map_id" not in hs_cols:
             logger.info("Migrating heating_state table: adding 'active_map_id' column")
             conn.execute("ALTER TABLE heating_state ADD COLUMN active_map_id INTEGER")
+
+        if "override_map_id" not in hs_cols:
+            logger.info("Migrating heating_state table: adding 'override_map_id' column")
+            conn.execute("ALTER TABLE heating_state ADD COLUMN override_map_id INTEGER")
+        if "override_until" not in hs_cols:
+            logger.info("Migrating heating_state table: adding 'override_until' column")
+            conn.execute("ALTER TABLE heating_state ADD COLUMN override_until TEXT")
 
         # Migration: Remove 'heating' from devices table CHECK constraint and migrate any heating device to heating_helper_entity setting
         cursor = conn.cursor()
@@ -1437,6 +1446,45 @@ def db_set_active_heating_map(map_id: int) -> Dict[str, Any]:
     return db_get_heating_state()
 
 
+def db_set_heating_map_override(map_id: int, override_until: Optional[datetime] = None) -> Dict[str, Any]:
+    """Manually override the active heating map until the specified datetime (or indefinitely if None)."""
+    target_map = db_get_heating_map(map_id)
+    if not target_map:
+        raise ValueError(f"Heating map #{map_id} not found")
+
+    now_utc = datetime.now(timezone.utc).isoformat()
+    until_iso = override_until.isoformat() if override_until is not None else None
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO heating_state (id, deactivated_until, active_map_id, override_map_id, override_until, updated_at)
+            VALUES (1, NULL, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                active_map_id = excluded.active_map_id,
+                override_map_id = excluded.override_map_id,
+                override_until = excluded.override_until,
+                updated_at = excluded.updated_at
+            """,
+            (map_id, map_id, until_iso, now_utc),
+        )
+    return db_get_heating_state()
+
+
+def db_clear_heating_map_override() -> Dict[str, Any]:
+    """Clear any active manual heating map override and return to the calendar schedule."""
+    now_utc = datetime.now(timezone.utc).isoformat()
+    with get_db() as conn:
+        conn.execute(
+            """
+            UPDATE heating_state
+            SET override_map_id = NULL, override_until = NULL, updated_at = ?
+            WHERE id = 1
+            """,
+            (now_utc,),
+        )
+    return db_get_heating_state()
+
+
 HEATING_HISTORY_RETENTION_HOURS = 48
 
 
@@ -1635,6 +1683,36 @@ def db_get_heating_state() -> Dict[str, Any]:
         state_dict["state"] = dynamic_state
         state_dict["helper_state"] = dynamic_state
 
+        # Check manual override and auto-clear if expired
+        override_map_id = state_dict.get("override_map_id")
+        override_until_raw = state_dict.get("override_until")
+        is_override_active = False
+        if override_map_id is not None:
+            expired = False
+            if override_until_raw:
+                try:
+                    from zoneinfo import ZoneInfo
+                    tz = ZoneInfo("Europe/Madrid")
+                    until_dt = datetime.fromisoformat(override_until_raw)
+                    if until_dt.tzinfo is None:
+                        until_dt = until_dt.replace(tzinfo=tz)
+                    if datetime.now(tz) >= until_dt.astimezone(tz):
+                        expired = True
+                except Exception:
+                    expired = False
+            override_map = None if expired else db_get_heating_map(override_map_id)
+            if expired or not override_map:
+                conn.execute(
+                    "UPDATE heating_state SET override_map_id = NULL, override_until = NULL WHERE id = 1"
+                )
+                state_dict["override_map_id"] = None
+                state_dict["override_until"] = None
+            else:
+                is_override_active = True
+                state_dict["active_map_id"] = override_map_id
+
+        state_dict["is_override_active"] = is_override_active
+
         # Check active map
         active_map_id = state_dict.get("active_map_id")
         active_map = None
@@ -1820,23 +1898,84 @@ def db_set_heating_calendar_bulk(slots: List[Dict[str, Any]]) -> List[Dict[str, 
     return db_list_heating_calendar()
 
 
-def db_resolve_current_heating_map(target_dt: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
-    """
-    Review weekly heating calendar and determine which heating map applies for the given datetime.
-    Uses target_dt or current local time in Europe/Madrid.
-    1. If target_dt is a public holiday, checks slots where day_of_week = 7 (Holidays).
-    2. Otherwise checks slots where day_of_week = target_dt.weekday() (0=Mon .. 6=Sun).
-    3. Finds slot matching start_time <= current_time < end_time.
-    4. Falls back to default heating map if no slot matches.
-    """
+def _localize_madrid(target_dt: Optional[datetime] = None) -> datetime:
     from zoneinfo import ZoneInfo
     tz = ZoneInfo("Europe/Madrid")
     dt = target_dt or datetime.now(tz)
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=tz)
-    else:
-        dt = dt.astimezone(tz)
+        return dt.replace(tzinfo=tz)
+    return dt.astimezone(tz)
 
+
+def _slots_for_date(all_slots: List[Dict[str, Any]], check_date) -> List[Dict[str, Any]]:
+    date_str = check_date.strftime("%Y-%m-%d")
+    if db_is_holiday(date_str):
+        holiday_slots = [s for s in all_slots if s["day_of_week"] == 7]
+        if holiday_slots:
+            return holiday_slots
+    dow = check_date.weekday()
+    return [s for s in all_slots if s["day_of_week"] == dow]
+
+
+def db_get_next_heating_calendar_change(target_dt: Optional[datetime] = None) -> Optional[datetime]:
+    """
+    Return the next datetime (in Europe/Madrid) when the weekly heating calendar transitions
+    to a different slot or map after target_dt. Returns None if no calendar slots exist.
+    """
+    dt = _localize_madrid(target_dt)
+    tz = dt.tzinfo
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT day_of_week, start_time, end_time, map_id FROM heating_calendar ORDER BY day_of_week ASC, start_time ASC"
+        ).fetchall()
+    all_slots = [dict(r) for r in rows]
+    if not all_slots:
+        return None
+
+    carrying_map_id: Optional[int] = None
+    for day_offset in range(0, 8):
+        check_date = (dt + timedelta(days=day_offset)).date()
+        day_slots = _slots_for_date(all_slots, check_date)
+
+        if day_offset == 0:
+            time_str = dt.strftime("%H:%M")
+            active_slot = next(
+                (s for s in day_slots if s["start_time"] <= time_str and (s["end_time"] > time_str or s["end_time"] == "24:00")),
+                None,
+            )
+            if active_slot:
+                if active_slot["end_time"] != "24:00":
+                    eh, em = map(int, active_slot["end_time"].split(":"))
+                    return datetime(check_date.year, check_date.month, check_date.day, eh, em, tzinfo=tz)
+                carrying_map_id = active_slot["map_id"]
+                continue
+
+            next_slot = next((s for s in day_slots if s["start_time"] > time_str), None)
+            if next_slot:
+                sh, sm = map(int, next_slot["start_time"].split(":"))
+                return datetime(check_date.year, check_date.month, check_date.day, sh, sm, tzinfo=tz)
+        else:
+            if carrying_map_id is not None:
+                midnight_slot = next((s for s in day_slots if s["start_time"] == "00:00"), None)
+                if not midnight_slot or midnight_slot["map_id"] != carrying_map_id:
+                    return datetime(check_date.year, check_date.month, check_date.day, 0, 0, tzinfo=tz)
+                if midnight_slot["end_time"] != "24:00":
+                    eh, em = map(int, midnight_slot["end_time"].split(":"))
+                    return datetime(check_date.year, check_date.month, check_date.day, eh, em, tzinfo=tz)
+                continue
+            elif day_slots:
+                sh, sm = map(int, day_slots[0]["start_time"].split(":"))
+                return datetime(check_date.year, check_date.month, check_date.day, sh, sm, tzinfo=tz)
+
+    return None
+
+
+def db_resolve_scheduled_heating_map(target_dt: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """
+    Review weekly heating calendar (ignoring manual overrides) and determine which heating map
+    is scheduled for target_dt (or current local time in Europe/Madrid).
+    """
+    dt = _localize_madrid(target_dt)
     date_str = dt.strftime("%Y-%m-%d")
     time_str = dt.strftime("%H:%M")
     is_holiday = db_is_holiday(date_str)
@@ -1880,6 +2019,36 @@ def db_resolve_current_heating_map(target_dt: Optional[datetime] = None) -> Opti
 
     # Fallback to default heating map
     return db_get_default_heating_map()
+
+
+def db_resolve_current_heating_map(target_dt: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """
+    Determine the effective heating map for target_dt (or current local time in Europe/Madrid).
+    Honors an active manual override until override_until, clearing expired overrides automatically.
+    """
+    dt = _localize_madrid(target_dt)
+    with get_db() as conn:
+        row = conn.execute("SELECT override_map_id, override_until FROM heating_state WHERE id = 1").fetchone()
+        if row and row["override_map_id"] is not None:
+            override_map_id = row["override_map_id"]
+            override_until_raw = row["override_until"]
+            expired = False
+            if override_until_raw:
+                try:
+                    until_dt = _localize_madrid(datetime.fromisoformat(override_until_raw))
+                    if dt >= until_dt:
+                        expired = True
+                except Exception:
+                    expired = False
+            if not expired:
+                override_map = db_get_heating_map(override_map_id)
+                if override_map:
+                    return override_map
+            conn.execute(
+                "UPDATE heating_state SET override_map_id = NULL, override_until = NULL WHERE id = 1"
+            )
+
+    return db_resolve_scheduled_heating_map(dt)
 
 
 if __name__ == "__main__":

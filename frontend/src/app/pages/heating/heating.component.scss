@@ -1208,6 +1208,53 @@
           color: #fb923c;
           font-weight: 700;
         }
+
+        .active-bubble-select {
+          background: transparent;
+          border: none;
+          color: #fb923c;
+          font-weight: 700;
+          font-size: 0.875rem;
+          cursor: pointer;
+          outline: none;
+
+          option {
+            background: #1e293b;
+            color: #f8fafc;
+          }
+
+          &:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+          }
+        }
+
+        .override-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.3rem;
+          font-size: 0.72rem;
+          font-weight: 600;
+          color: #fbbf24;
+          background: rgba(245, 158, 11, 0.16);
+          border: 1px solid rgba(245, 158, 11, 0.4);
+          padding: 0.1rem 0.45rem;
+          border-radius: 9999px;
+
+          .override-clear-btn {
+            background: none;
+            border: none;
+            color: #fbbf24;
+            font-size: 0.9rem;
+            line-height: 1;
+            cursor: pointer;
+            padding: 0 0.1rem;
+
+            &:hover {
+              color: #fff;
+            }
+          }
+        }
       }
     }
 
