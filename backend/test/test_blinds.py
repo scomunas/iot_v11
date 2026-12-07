@@ -187,14 +187,21 @@ def test_move_blind_rain_protection():
         assert "Moved blind" in res_dry, f"Expected blind movement, got: {res_dry}"
         print("PASS: When rain sensor is 'off', blind moves normally:", res_dry)
 
-        # Case 2: Rain sensor is ON (raining) -> movement should be cancelled
+        # Case 2: Rain sensor is ON (raining) & moving UP (50 -> 80) -> movement should be cancelled
         rain_fallback["state"] = "on"
         res_wet = asyncio.run(
             fn_move_blind(data={"entity": "cover.living_room_blind", "position": 80})
         )
         assert "movement cancelled" in res_wet.lower(), f"Expected cancelled movement, got: {res_wet}"
         assert "rain detected" in res_wet.lower(), f"Expected rain mention, got: {res_wet}"
-        print("PASS: When rain is detected, blind movement is cancelled:", res_wet)
+        print("PASS: When rain is detected and moving UP, blind movement is cancelled:", res_wet)
+
+        # Case 2b: Rain sensor is ON (raining) & moving DOWN (50 -> 20) -> movement should proceed
+        res_down = asyncio.run(
+            fn_move_blind(data={"entity": "cover.living_room_blind", "position": 20})
+        )
+        assert "Moved blind" in res_down, f"Expected downward blind movement during rain, got: {res_down}"
+        print("PASS: When rain is detected and moving DOWN, blind movement proceeds:", res_down)
 
         # Case 3: Rain detected but ignore_rain=True -> movement proceeds
         res_ignore = asyncio.run(

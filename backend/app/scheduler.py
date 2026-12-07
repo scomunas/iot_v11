@@ -42,7 +42,7 @@ try:
         db_list_heating_calendar,
         db_resolve_current_heating_map,
     )
-    from app.homeassistant import call_homeassistant_service, get_entity_state
+    from app.homeassistant import call_homeassistant_service, fetch_homeassistant_entities, get_entity_state
 except ImportError:
     from database import (
         db_add_heating_history,
@@ -75,7 +75,7 @@ except ImportError:
         db_list_heating_calendar,
         db_resolve_current_heating_map,
     )
-    from homeassistant import call_homeassistant_service, get_entity_state
+    from homeassistant import call_homeassistant_service, fetch_homeassistant_entities, get_entity_state
 
 logger = logging.getLogger(__name__)
 
@@ -223,6 +223,26 @@ def check_rain_detected() -> Optional[Dict[str, Any]]:
     return None
 
 
+def _get_blind_current_position(entity_id: str) -> Optional[int]:
+    """Fetch the current position (0-100) of a cover/blind entity from Home Assistant."""
+    try:
+        ha_data = fetch_homeassistant_entities()
+        for ent in ha_data.get("entities", []):
+            if ent.get("entity_id") == entity_id:
+                pos = ent.get("current_position")
+                if pos is not None:
+                    return int(pos)
+                st = str(ent.get("state") or "").strip().lower()
+                if st == "closed":
+                    return 0
+                if st == "open":
+                    return 100
+                return None
+    except Exception as exc:
+        logger.debug("[move_blind] Could not fetch current position for '%s': %s", entity_id, exc)
+    return None
+
+
 async def fn_move_blind(
     schedule_id: Optional[int] = None,
     name: Optional[str] = None,
@@ -319,16 +339,26 @@ async def fn_move_blind(
         except Exception as exc:
             logger.warning("[move_blind] Error checking not_before='%s': %s. Moving blind now.", not_before_str, exc)
 
-    # Check if rain is detected over any configured rain devices
+    # Check if rain is detected over any configured rain devices (only skip when moving up)
     if not params.get("ignore_rain") and not params.get("force"):
         rain_info = check_rain_detected()
         if rain_info:
-            msg = (
-                f"Blind '{entity_id}' movement cancelled: Rain detected on '{rain_info['name']}' "
-                f"({rain_info['entity_id']}, state: '{rain_info['state']}')."
+            current_pos = _get_blind_current_position(entity_id)
+            moving_up = (position > current_pos) if current_pos is not None else (position > 0)
+            if moving_up:
+                msg = (
+                    f"Blind '{entity_id}' movement cancelled: Rain detected on '{rain_info['name']}' "
+                    f"({rain_info['entity_id']}, state: '{rain_info['state']}')."
+                )
+                logger.warning("[move_blind] %s", msg)
+                return msg
+            logger.info(
+                "[move_blind] Rain detected on '%s', allowing downward movement for '%s' (%s%% -> %s%%).",
+                rain_info["name"],
+                entity_id,
+                current_pos if current_pos is not None else "unknown",
+                position,
             )
-            logger.warning("[move_blind] %s", msg)
-            return msg
 
     domain = entity_id.split(".")[0] if "." in entity_id else "cover"
 
