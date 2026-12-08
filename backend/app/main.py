@@ -432,7 +432,7 @@ def set_schedule_block_status(
 
     updated = db_set_schedule_block(schedule_id, payload.block)
     action_str = "blocked" if payload.block == 1 else "unblocked"
-    logger.info("Schedule #%s %s", schedule_id, action_str)
+    logger.info("Schedule #%s %s", schedule_id, action_str, extra={"category": "Schedule"})
     return {
         "message": f"Schedule #{schedule_id} {action_str} successfully",
         "schedule": updated,
@@ -723,7 +723,7 @@ def trigger_device_action(
             service_data={"position": pos},
         )
         new_state = "closed" if pos == 0 else "open"
-        logger.info("Manual blind position set: Device #%s ('%s', %s) -> %s%%", device_id, device.get("name"), entity_id, pos)
+        logger.info("Manual blind position set: Device #%s ('%s', %s) -> %s%%", device_id, device.get("name"), entity_id, pos, extra={"category": "Blinds"})
         return {
             "status": "success",
             "device_id": device_id,
@@ -784,14 +784,17 @@ def list_logs(
     page: int = Query(1, ge=1, description="Page number (1-based)"),
     page_size: int = Query(25, ge=5, le=500, description="Number of log records per page"),
     level: Optional[str] = Query(None, description="Filter by log level (INFO, WARNING, ERROR, DEBUG)"),
+    categories: Optional[str] = Query(None, description="Comma-separated list of categories to include"),
     search: Optional[str] = Query(None, description="Search query in log messages"),
     _: str = Security(verify_api_key),
 ):
     """Retrieve paginated backend system logs."""
+    category_list = [c.strip() for c in categories.split(",") if c.strip()] if categories else None
     return memory_log_handler.get_paginated(
         page=page,
         page_size=page_size,
         level=level,
+        categories=category_list,
         search=search,
     )
 
@@ -819,7 +822,7 @@ async def receive_event(payload: EventReceiveRequest, _: str = Security(verify_a
     Receive an event via POST JSON body with 'type' and 'parameter' strings.
     Triggers all active event definitions configured for this event type.
     """
-    logger.info("Event received: type='%s', parameter='%s'", payload.type, payload.parameter)
+    logger.info("Event received: type='%s', parameter='%s'", payload.type, payload.parameter, extra={"category": "Event"})
     event_record = db_create_event(event_type=payload.type, parameter=payload.parameter)
     triggered_actions = await dispatch_event_triggers(payload.type, payload.parameter)
     return {
@@ -909,7 +912,7 @@ def create_event_definition(payload: EventDefinitionCreateRequest, _: str = Secu
             speak_message=payload.speak_message,
             is_active=payload.is_active if payload.is_active is not None else 1,
         )
-        logger.info("Event definition created: ID #%s ('%s', type: %s, use_case: %s)", defn["id"], defn["name"], defn["type"], defn["use_case"])
+        logger.info("Event definition created: ID #%s ('%s', type: %s, use_case: %s)", defn["id"], defn["name"], defn["type"], defn["use_case"], extra={"category": "Event"})
         return {
             "message": "Event definition created successfully",
             "event_definition": defn,
@@ -972,7 +975,7 @@ def delete_event_definition(definition_id: int, _: str = Security(verify_api_key
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event definition not found")
 
     db_delete_event_definition(definition_id)
-    logger.info("Event definition deleted: ID #%s ('%s')", definition_id, existing.get("name"))
+    logger.info("Event definition deleted: ID #%s ('%s')", definition_id, existing.get("name"), extra={"category": "Event"})
     return {"message": f"Event definition #{definition_id} deleted successfully"}
 
 
@@ -1786,6 +1789,7 @@ def activate_heating_map_endpoint(map_id: int, _: str = Security(verify_api_key)
         else:
             msg = f"Heating map '{existing['name']}' is now the active map"
 
+    logger.info("%s", msg, extra={"category": "Heating"})
     return {
         "message": msg,
         "state": updated_state,
@@ -1805,8 +1809,10 @@ def clear_heating_override_endpoint(_: str = Security(verify_api_key)):
         updated_state = db_set_active_heating_map(scheduled_map["id"])
     else:
         updated_state = db_get_heating_state()
+    msg = f"Resumed scheduled heating map '{scheduled_map['name']}'" if scheduled_map else "Override cleared"
+    logger.info("%s", msg, extra={"category": "Heating"})
     return {
-        "message": f"Resumed scheduled heating map '{scheduled_map['name']}'" if scheduled_map else "Override cleared",
+        "message": msg,
         "state": updated_state,
         "active_map": scheduled_map,
         "is_override_active": False,

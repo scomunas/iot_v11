@@ -20,6 +20,9 @@ def test_logs_endpoint_and_pagination():
             test_logger.info(f"Test log message iteration #{i+1}")
         test_logger.warning("Warning: test battery level threshold")
         test_logger.error("Error: sensor disconnected test error")
+        test_logger.info("[control_heating] Heating test log", extra={"category": "Heating"})
+        test_logger.info("Event received: type='sunset', parameter=''", extra={"category": "Event"})
+        test_logger.info("[move_blind] Blind test log")
 
         # 1. Test GET /logs with default pagination (page=1, page_size=25)
         resp1 = client.get("/logs?page=1&page_size=25", headers=headers)
@@ -66,6 +69,17 @@ def test_logs_endpoint_and_pagination():
             assert resp_size.status_code == 200
             assert resp_size.json()["page_size"] == size
             print(f"PASS: Page size {size} supported")
+
+        # 6. Test category field (and absence of logger field) + multi-category filtering
+        assert all("category" in entry and "logger" not in entry for entry in data1["logs"])
+        resp_cat = client.get("/logs?categories=Heating,Blinds", headers=headers)
+        assert resp_cat.status_code == 200
+        cat_logs = resp_cat.json()["logs"]
+        assert len(cat_logs) >= 2
+        assert all(entry["category"] in ("Heating", "Blinds") for entry in cat_logs)
+        assert any(entry["category"] == "Heating" for entry in cat_logs)
+        assert any(entry["category"] == "Blinds" for entry in cat_logs)
+        print(f"PASS: Category field and multi-category filter verified ({len(cat_logs)} entries)")
 
         print("All backend logs tests passed successfully!")
 

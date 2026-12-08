@@ -59,6 +59,44 @@
       }
     </div>
 
+    <!-- Multi-select Category Dropdown -->
+    <div class="category-dropdown">
+      <button
+        type="button"
+        class="category-dropdown-btn"
+        [class.has-selection]="selectedCategories().length > 0"
+        (click)="toggleCategoryDropdown($event)"
+      >
+        <span>{{ categoryButtonLabel() }}</span>
+        <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
+      </button>
+
+      @if (isCategoryDropdownOpen()) {
+        <div class="category-dropdown-menu" (click)="$event.stopPropagation()">
+          <div class="category-menu-header">
+            <span>Filter by Category</span>
+            @if (selectedCategories().length > 0) {
+              <button type="button" class="category-clear-btn" (click)="clearCategories()">Clear</button>
+            }
+          </div>
+          <div class="category-options-list">
+            @for (cat of categoryOptions(); track cat) {
+              <label class="category-option">
+                <input
+                  type="checkbox"
+                  [checked]="isCategorySelected(cat)"
+                  (change)="toggleCategory(cat)"
+                />
+                <span class="category-badge" [ngClass]="'cat-' + cat.toLowerCase()">{{ cat }}</span>
+              </label>
+            }
+          </div>
+        </div>
+      }
+    </div>
+
     <!-- Search Box -->
     <div class="search-box">
       <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -113,7 +151,7 @@
           <tr>
             <th class="time-col">Timestamp</th>
             <th class="level-col">Level</th>
-            <th class="logger-col">Logger</th>
+            <th class="category-col">Category</th>
             <th class="msg-col">Message</th>
           </tr>
         </thead>
@@ -128,8 +166,10 @@
                   {{ log.level }}
                 </span>
               </td>
-              <td class="logger-cell">
-                <span class="logger-name">{{ log.logger }}</span>
+              <td class="category-cell">
+                <span class="category-badge" [ngClass]="'cat-' + (log.category || 'system').toLowerCase()">
+                  {{ log.category || 'System' }}
+                </span>
               </td>
               <td class="msg-cell">
                 <pre class="log-msg">{{ log.message }}</pre>
@@ -147,7 +187,9 @@
               <span class="level-badge" [ngClass]="log.level.toLowerCase()">
                 {{ log.level }}
               </span>
-              <span class="logger-name">{{ log.logger }}</span>
+              <span class="category-badge" [ngClass]="'cat-' + (log.category || 'system').toLowerCase()">
+                {{ log.category || 'System' }}
+              </span>
               <code class="mlog-time">{{ log.timestamp }}</code>
             </div>
             <pre class="log-msg">{{ log.message }}</pre>

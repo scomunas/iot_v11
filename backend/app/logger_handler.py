@@ -7,14 +7,58 @@ import time
 from typing import Any, Dict, List, Optional
 
 
-class LogEntry:
-    __slots__ = ("id", "timestamp", "level", "logger_name", "message")
+LOG_CATEGORIES = (
+    "Heating",
+    "Alarm",
+    "Blinds",
+    "Irrigation",
+    "Schedule",
+    "Event",
+    "Holiday",
+    "Settings",
+    "System",
+)
 
-    def __init__(self, entry_id: int, timestamp: str, level: str, logger_name: str, message: str):
+_CATEGORY_CANONICAL = {c.lower(): c for c in LOG_CATEGORIES}
+
+
+def resolve_log_category(record: logging.LogRecord, message: str) -> str:
+    """Resolve a section category from explicit record.category or infer from message/logger."""
+    explicit = getattr(record, "category", None)
+    if isinstance(explicit, str) and explicit.strip():
+        clean = explicit.strip()
+        return _CATEGORY_CANONICAL.get(clean.lower(), clean)
+
+    msg_l = message.lower()
+    name_l = (record.name or "").lower()
+
+    if any(k in msg_l for k in ("[control_heating]", "[start_heating]", "[set_heating_map]", "[heating_history]", "heating")):
+        return "Heating"
+    if any(k in msg_l for k in ("[move_blind]", "[check_rain_detected]", "blind")):
+        return "Blinds"
+    if any(k in msg_l for k in ("[start_irrigation]", "irrigation")):
+        return "Irrigation"
+    if "alarm" in name_l or any(k in msg_l for k in ("[check_alarm]", "[fire_alarm]", "[alarm]", "alarm ")):
+        return "Alarm"
+    if any(k in msg_l for k in ("[dispatch_event_triggers]", "event received", "event trigger", "[event]")):
+        return "Event"
+    if "apscheduler" in name_l or any(k in msg_l for k in ("[scheduler]", "schedule #", "scheduled ", "rescheduled", "one-time schedule")):
+        return "Schedule"
+    if "holiday" in msg_l:
+        return "Holiday"
+    if any(k in msg_l for k in ("setting", "use_case", "use case", "device #")):
+        return "Settings"
+    return "System"
+
+
+class LogEntry:
+    __slots__ = ("id", "timestamp", "level", "category", "message")
+
+    def __init__(self, entry_id: int, timestamp: str, level: str, category: str, message: str):
         self.id = entry_id
         self.timestamp = timestamp
         self.level = level
-        self.logger_name = logger_name
+        self.category = category
         self.message = message
 
     def to_dict(self) -> Dict[str, Any]:
@@ -22,7 +66,7 @@ class LogEntry:
             "id": self.id,
             "timestamp": self.timestamp,
             "level": self.level,
-            "logger": self.logger_name,
+            "category": self.category,
             "message": self.message,
         }
 
@@ -54,7 +98,7 @@ class MemoryLogHandler(logging.Handler):
                     entry_id=self._id_counter,
                     timestamp=formatted_time,
                     level=record.levelname,
-                    logger_name=record.name,
+                    category=resolve_log_category(record, msg),
                     message=msg,
                 )
                 self.buffer.append(entry)
@@ -66,6 +110,7 @@ class MemoryLogHandler(logging.Handler):
         page: int = 1,
         page_size: int = 25,
         level: Optional[str] = None,
+        categories: Optional[List[str]] = None,
         search: Optional[str] = None,
     ) -> Dict[str, Any]:
         with self.lock:
@@ -79,13 +124,19 @@ class MemoryLogHandler(logging.Handler):
             target_level = level.upper()
             entries = [e for e in entries if e.level == target_level]
 
+        # Filter by categories if specified
+        if categories:
+            allowed = {c.strip().lower() for c in categories if c and c.strip()}
+            if allowed:
+                entries = [e for e in entries if e.category.lower() in allowed]
+
         # Filter by search string if specified
         if search:
             query = search.lower().strip()
             entries = [
                 e
                 for e in entries
-                if query in e.message.lower() or query in e.logger_name.lower() or query in e.level.lower()
+                if query in e.message.lower() or query in e.category.lower() or query in e.level.lower()
             ]
 
         total = len(entries)
@@ -107,6 +158,7 @@ class MemoryLogHandler(logging.Handler):
             "page": page,
             "page_size": page_size,
             "total_pages": total_pages,
+            "categories": list(LOG_CATEGORIES),
         }
 
     def clear(self) -> None:

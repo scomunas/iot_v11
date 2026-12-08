@@ -224,6 +224,100 @@
   }
 }
 
+.category-dropdown {
+  position: relative;
+
+  .category-dropdown-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem 0.75rem;
+    background-color: #0f172a;
+    border: 1px solid var(--border-color);
+    border-radius: 0.5rem;
+    color: var(--text-primary);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+
+    &.has-selection {
+      border-color: #3b82f6;
+      color: #93c5fd;
+    }
+
+    .chevron-icon {
+      width: 0.9rem;
+      height: 0.9rem;
+      color: var(--text-muted);
+    }
+  }
+
+  .category-dropdown-menu {
+    position: absolute;
+    top: calc(100% + 0.35rem);
+    left: 0;
+    z-index: 30;
+    min-width: 210px;
+    background-color: #0f172a;
+    border: 1px solid var(--border-color);
+    border-radius: 0.625rem;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+    padding: 0.5rem;
+
+    .category-menu-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.25rem 0.35rem 0.45rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      margin-bottom: 0.35rem;
+
+      .category-clear-btn {
+        background: none;
+        border: none;
+        color: #60a5fa;
+        font-size: 0.75rem;
+        cursor: pointer;
+        padding: 0;
+
+        &:hover {
+          text-decoration: underline;
+        }
+      }
+    }
+
+    .category-options-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+
+    .category-option {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.3rem 0.4rem;
+      border-radius: 0.375rem;
+      cursor: pointer;
+
+      &:hover {
+        background-color: rgba(255, 255, 255, 0.05);
+      }
+
+      input[type='checkbox'] {
+        accent-color: #3b82f6;
+        cursor: pointer;
+      }
+    }
+  }
+}
+
 .page-size-selector {
   display: flex;
   align-items: center;
@@ -293,7 +387,7 @@
 
   .time-col { width: 170px; }
   .level-col { width: 95px; }
-  .logger-col { width: 150px; }
+  .category-col { width: 130px; }
 
   tbody tr {
     border-bottom: 1px solid rgba(255, 255, 255, 0.04);
@@ -328,16 +422,6 @@
     white-space: nowrap;
   }
 
-  .logger-name {
-    font-family: monospace;
-    font-size: 0.75rem;
-    color: #93c5fd;
-    background: rgba(59, 130, 246, 0.1);
-    padding: 0.15rem 0.45rem;
-    border-radius: 0.25rem;
-    white-space: nowrap;
-  }
-
   .msg-cell {
     width: 100%;
 
@@ -351,6 +435,28 @@
       line-height: 1.45;
     }
   }
+}
+
+/* ───── Category Badges ───── */
+.category-badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.14);
+  padding: 0.15rem 0.5rem;
+  border-radius: 9999px;
+  white-space: nowrap;
+
+  &.cat-heating { color: #fdba74; background: rgba(249, 115, 22, 0.16); }
+  &.cat-alarm { color: #fca5a5; background: rgba(239, 68, 68, 0.16); }
+  &.cat-blinds { color: #a5b4fc; background: rgba(99, 102, 241, 0.16); }
+  &.cat-irrigation { color: #6ee7b7; background: rgba(16, 185, 129, 0.16); }
+  &.cat-schedule { color: #93c5fd; background: rgba(59, 130, 246, 0.16); }
+  &.cat-event { color: #d8b4fe; background: rgba(168, 85, 247, 0.16); }
+  &.cat-holiday { color: #fde047; background: rgba(234, 179, 8, 0.16); }
+  &.cat-settings { color: #cbd5e1; background: rgba(148, 163, 184, 0.16); }
+  &.cat-system { color: #94a3b8; background: rgba(100, 116, 139, 0.16); }
 }
 
 /* ───── Level Badges ───── */

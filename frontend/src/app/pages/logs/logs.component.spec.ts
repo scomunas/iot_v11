@@ -13,21 +13,21 @@ describe('LogsComponent', () => {
         id: 1,
         timestamp: '2026-10-24 12:00:00',
         level: 'INFO',
-        logger: 'iot_backend',
+        category: 'System',
         message: 'Starting up IoT Backend...',
       },
       {
         id: 2,
         timestamp: '2026-10-24 12:00:01',
         level: 'WARNING',
-        logger: 'app.scheduler',
+        category: 'Schedule',
         message: 'Battery warning: 15% threshold',
       },
       {
         id: 3,
         timestamp: '2026-10-24 12:00:02',
         level: 'ERROR',
-        logger: 'app.database',
+        category: 'Heating',
         message: 'Failed to connect to secondary replication',
       },
     ],
@@ -39,8 +39,9 @@ describe('LogsComponent', () => {
 
   beforeEach(async () => {
     mockLogsService = {
-      getLogs: (page: number = 1, pageSize: number = 25, level?: string, search?: string) =>
-        of({ ...mockResponse, page, page_size: pageSize }),
+      getLogs: vi.fn().mockImplementation((page: number = 1, pageSize: number = 25) =>
+        of({ ...mockResponse, page, page_size: pageSize })
+      ),
       clearLogs: () => of({ message: 'Cleared' }),
     };
 
@@ -91,5 +92,20 @@ describe('LogsComponent', () => {
 
     component.goToPage(3);
     expect(component.currentPage()).toBe(3);
+  });
+
+  it('should filter by multiple categories and clear category selection', () => {
+    component.toggleCategory('Heating');
+    component.toggleCategory('Event');
+    expect(component.selectedCategories()).toEqual(['Heating', 'Event']);
+    expect(component.categoryButtonLabel()).toBe('Categories: Heating, Event');
+    expect(mockLogsService.getLogs).toHaveBeenLastCalledWith(1, 25, 'ALL', '', ['Heating', 'Event']);
+
+    component.toggleCategory('Blinds');
+    expect(component.categoryButtonLabel()).toBe('Categories (3)');
+
+    component.clearCategories();
+    expect(component.selectedCategories()).toEqual([]);
+    expect(component.categoryButtonLabel()).toBe('Categories: All');
   });
 });

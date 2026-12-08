@@ -7,7 +7,7 @@ export interface LogEntry {
   id: number;
   timestamp: string;
   level: string;
-  logger: string;
+  category: string;
   message: string;
 }
 
@@ -17,6 +17,7 @@ export interface PaginatedLogsResponse {
   page: number;
   page_size: number;
   total_pages: number;
+  categories?: string[];
 }
 
 @Injectable({
@@ -35,7 +36,8 @@ export class LogsService {
     page: number = 1,
     pageSize: number = 25,
     level?: string,
-    search?: string
+    search?: string,
+    categories?: string[]
   ): Observable<PaginatedLogsResponse> {
     let params = new HttpParams()
       .set('page', page.toString())
@@ -46,6 +48,9 @@ export class LogsService {
     }
     if (search && search.trim()) {
       params = params.set('search', search.trim());
+    }
+    if (categories && categories.length > 0) {
+      params = params.set('categories', categories.join(','));
     }
 
     return this.http.get<PaginatedLogsResponse>(`${environment.backendUrl}/logs`, {

@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ConfirmModalComponent } from '../../components/confirm-modal/confirm-modal.component';
@@ -13,6 +13,7 @@ import { LogEntry, LogsService } from '../../services/logs.service';
 })
 export class LogsComponent implements OnInit, OnDestroy {
   private readonly logsService = inject(LogsService);
+  private readonly elementRef = inject(ElementRef);
 
   readonly logs = signal<LogEntry[]>([]);
   readonly totalRecords = signal<number>(0);
@@ -20,12 +21,32 @@ export class LogsComponent implements OnInit, OnDestroy {
   readonly pageSize = signal<number>(25);
   readonly totalPages = signal<number>(1);
   readonly selectedLevel = signal<string>('ALL');
+  readonly selectedCategories = signal<string[]>([]);
+  readonly isCategoryDropdownOpen = signal<boolean>(false);
   readonly searchQuery = signal<string>('');
   readonly loading = signal<boolean>(false);
   readonly autoRefresh = signal<boolean>(false);
 
   readonly pageSizeOptions = [10, 25, 50, 100, 200];
   readonly levelOptions = ['ALL', 'INFO', 'WARNING', 'ERROR'];
+  readonly categoryOptions = signal<string[]>([
+    'Heating',
+    'Alarm',
+    'Blinds',
+    'Irrigation',
+    'Schedule',
+    'Event',
+    'Holiday',
+    'Settings',
+    'System',
+  ]);
+
+  readonly categoryButtonLabel = computed(() => {
+    const selected = this.selectedCategories();
+    if (selected.length === 0) return 'Categories: All';
+    if (selected.length <= 2) return `Categories: ${selected.join(', ')}`;
+    return `Categories (${selected.length})`;
+  });
 
   private refreshTimer: any = null;
 
@@ -58,6 +79,13 @@ export class LogsComponent implements OnInit, OnDestroy {
     return pages;
   });
 
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (this.isCategoryDropdownOpen() && !this.elementRef.nativeElement.querySelector('.category-dropdown')?.contains(event.target as Node)) {
+      this.isCategoryDropdownOpen.set(false);
+    }
+  }
+
   ngOnInit(): void {
     this.loadLogs();
   }
@@ -76,13 +104,17 @@ export class LogsComponent implements OnInit, OnDestroy {
     const size = this.pageSize();
     const level = this.selectedLevel();
     const search = this.searchQuery();
+    const categories = this.selectedCategories();
 
-    this.logsService.getLogs(targetPage, size, level, search).subscribe({
+    this.logsService.getLogs(targetPage, size, level, search, categories).subscribe({
       next: (resp) => {
         this.logs.set(resp.logs);
         this.totalRecords.set(resp.total);
         this.currentPage.set(resp.page);
         this.totalPages.set(resp.total_pages);
+        if (resp.categories && resp.categories.length > 0) {
+          this.categoryOptions.set(resp.categories);
+        }
         this.loading.set(false);
       },
       error: (err) => {
@@ -90,6 +122,30 @@ export class LogsComponent implements OnInit, OnDestroy {
         this.loading.set(false);
       }
     });
+  }
+
+  toggleCategoryDropdown(event?: Event): void {
+    event?.stopPropagation();
+    this.isCategoryDropdownOpen.update((v) => !v);
+  }
+
+  isCategorySelected(cat: string): boolean {
+    return this.selectedCategories().includes(cat);
+  }
+
+  toggleCategory(cat: string): void {
+    const current = this.selectedCategories();
+    const next = current.includes(cat) ? current.filter((c) => c !== cat) : [...current, cat];
+    this.selectedCategories.set(next);
+    this.currentPage.set(1);
+    this.loadLogs(1);
+  }
+
+  clearCategories(): void {
+    if (this.selectedCategories().length === 0) return;
+    this.selectedCategories.set([]);
+    this.currentPage.set(1);
+    this.loadLogs(1);
   }
 
   onPageSizeChange(newSize: number): void {
@@ -147,8 +203,9 @@ export class LogsComponent implements OnInit, OnDestroy {
       const size = this.pageSize();
       const level = this.selectedLevel();
       const search = this.searchQuery();
+      const categories = this.selectedCategories();
 
-      this.logsService.getLogs(targetPage, size, level, search).subscribe({
+      this.logsService.getLogs(targetPage, size, level, search, categories).subscribe({
         next: (resp) => {
           this.logs.set(resp.logs);
           this.totalRecords.set(resp.total);
