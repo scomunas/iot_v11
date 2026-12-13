@@ -34,7 +34,7 @@ def resolve_log_category(record: logging.LogRecord, message: str) -> str:
 
     if any(k in msg_l for k in ("[control_heating]", "[start_heating]", "[set_heating_map]", "[heating_history]", "heating")):
         return "Heating"
-    if any(k in msg_l for k in ("[move_blind]", "[check_rain_detected]", "blind")):
+    if any(k in msg_l for k in ("[move_blind]", "blind")):
         return "Blinds"
     if any(k in msg_l for k in ("[start_irrigation]", "irrigation")):
         return "Irrigation"

@@ -202,20 +202,17 @@ def check_rain_detected() -> Optional[Dict[str, Any]]:
             continue
 
         norm = str(state).strip().lower()
-        # Home Assistant binary_sensor states (wet, leak, moisture) or general sensors
         is_raining = norm in ("on", "wet", "rain", "raining", "detected", "true", "1")
         if not is_raining:
             try:
-                # Sensor with precipitation rate > 0 mm/h
                 is_raining = float(norm) > 0.0
             except (ValueError, TypeError):
                 pass
 
         if is_raining:
-            dev_name = dev.get("name") or entity_id
             return {
                 "device_id": dev.get("id"),
-                "name": dev_name,
+                "name": dev.get("name") or entity_id,
                 "entity_id": entity_id,
                 "state": state,
             }
@@ -223,24 +220,69 @@ def check_rain_detected() -> Optional[Dict[str, Any]]:
     return None
 
 
-def _get_blind_current_position(entity_id: str) -> Optional[int]:
-    """Fetch the current position (0-100) of a cover/blind entity from Home Assistant."""
+def _get_blind_rain_max_position(entity_id: str) -> Optional[int]:
+    """
+    Return the lowest configured position (0-100) among active 'rain' event definitions
+    for the given blind entity_id (matching today's holiday filter), or None if none exist.
+    """
+    import json
+
     try:
-        ha_data = fetch_homeassistant_entities()
-        for ent in ha_data.get("entities", []):
-            if ent.get("entity_id") == entity_id:
-                pos = ent.get("current_position")
-                if pos is not None:
-                    return int(pos)
-                st = str(ent.get("state") or "").strip().lower()
-                if st == "closed":
-                    return 0
-                if st == "open":
-                    return 100
-                return None
+        rain_defs = db_get_active_event_definitions_by_type("rain")
     except Exception as exc:
-        logger.debug("[move_blind] Could not fetch current position for '%s': %s", entity_id, exc)
-    return None
+        logger.warning("[move_blind] Error querying rain event definitions: %s", exc)
+        return None
+
+    if not rain_defs:
+        return None
+
+    move_blind_ucs = {"move_blind"}
+    try:
+        for uc in db_list_use_cases():
+            if uc.get("function_name") == "move_blind" and uc.get("name"):
+                move_blind_ucs.add(uc["name"])
+    except Exception:
+        pass
+
+    is_hol = is_holiday_or_weekend()
+    limits: List[int] = []
+
+    for defn in rain_defs:
+        defn_param = (defn.get("parameter") or "").strip().lower()
+        if defn_param not in ("", "start"):
+            continue
+
+        holiday_setting = (defn.get("holiday") or "all_days").strip().lower()
+        if holiday_setting == "holiday" and not is_hol:
+            continue
+        if holiday_setting == "not_holiday" and is_hol:
+            continue
+
+        if (defn.get("use_case") or "").strip() not in move_blind_ucs:
+            continue
+
+        raw_data = defn.get("data")
+        if isinstance(raw_data, str):
+            try:
+                parsed = json.loads(raw_data) if raw_data.strip() else {}
+            except Exception:
+                continue
+        elif isinstance(raw_data, dict):
+            parsed = raw_data
+        else:
+            continue
+
+        defn_entity = parsed.get("entity_id") or parsed.get("entity") or parsed.get("device_id")
+        if defn_entity != entity_id:
+            continue
+
+        try:
+            pos = int(parsed.get("position", 0))
+        except (TypeError, ValueError):
+            pos = 0
+        limits.append(max(0, min(100, pos)))
+
+    return min(limits) if limits else None
 
 
 async def fn_move_blind(
@@ -255,7 +297,6 @@ async def fn_move_blind(
     Receives in data parameters: entity (or entity_id), position, and optional not_before ("HH:MM").
     If not_before is provided and its hour is after current local time, defers execution by
     creating a one-time schedule for today at the indicated hour (with not_before blank).
-    Otherwise, checks rain sensors; if rain is detected on any configured rain device, movement is cancelled.
     Otherwise, moves blind to target position (0-100%) immediately.
     """
     import json
@@ -339,26 +380,20 @@ async def fn_move_blind(
         except Exception as exc:
             logger.warning("[move_blind] Error checking not_before='%s': %s. Moving blind now.", not_before_str, exc)
 
-    # Check if rain is detected over any configured rain devices (only skip when moving up)
-    if not params.get("ignore_rain") and not params.get("force"):
+    # Enforce per-blind rain height cap if this blind has active rain event(s) configured and rain is detected
+    rain_max_pos = _get_blind_rain_max_position(entity_id)
+    if rain_max_pos is not None:
         rain_info = check_rain_detected()
-        if rain_info:
-            current_pos = _get_blind_current_position(entity_id)
-            moving_up = (position > current_pos) if current_pos is not None else (position > 0)
-            if moving_up:
-                msg = (
-                    f"Blind '{entity_id}' movement cancelled: Rain detected on '{rain_info['name']}' "
-                    f"({rain_info['entity_id']}, state: '{rain_info['state']}')."
-                )
-                logger.warning("[move_blind] %s", msg)
-                return msg
+        if rain_info and position > rain_max_pos:
             logger.info(
-                "[move_blind] Rain detected on '%s', allowing downward movement for '%s' (%s%% -> %s%%).",
+                "[move_blind] Rain detected on '%s' (%s): capping '%s' target from %s%% to %s%% (rain event limit).",
                 rain_info["name"],
+                rain_info["state"],
                 entity_id,
-                current_pos if current_pos is not None else "unknown",
                 position,
+                rain_max_pos,
             )
+            position = rain_max_pos
 
     domain = entity_id.split(".")[0] if "." in entity_id else "cover"
 
@@ -1189,7 +1224,7 @@ SYSTEM_FUNCTIONS: Dict[str, Dict[str, Any]] = {
     "move_blind": {
         "id": "move_blind",
         "name": "Move Blind",
-        "description": "Moves blind/cover entity to target position (0-100%). Cancels movement if rain is detected on any configured rain device",
+        "description": "Moves blind/cover entity to target position (0-100%), capped by any active rain event limit when raining",
         "handler": fn_move_blind,
     },
     "add_holiday": {
