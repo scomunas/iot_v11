@@ -234,16 +234,15 @@
 
   .card-header {
     display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
     gap: 0.75rem;
 
     .device-title-row {
       display: flex;
       align-items: center;
       gap: 0.75rem;
-      flex: 1 1 160px;
+      width: 100%;
       min-width: 0;
     }
 
@@ -291,11 +290,23 @@
     .device-actions {
       display: flex;
       align-items: center;
-      justify-content: flex-end;
-      flex-wrap: wrap;
       gap: 0.5rem;
-      max-width: 100%;
-      margin-left: auto;
+      width: 100%;
+
+      .blind-slider-control {
+        flex: 1;
+        min-width: 0;
+
+        .blind-range-slider {
+          flex: 1;
+          width: auto;
+          min-width: 60px;
+        }
+      }
+
+      .icon-action-btn {
+        flex-shrink: 0;
+      }
     }
   }
 
