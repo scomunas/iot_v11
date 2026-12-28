@@ -242,7 +242,7 @@
 
   <!-- ADD HOLIDAY MODAL -->
   @if (isAddModalOpen()) {
-    <div class="modal-backdrop" (click)="closeModals()">
+    <div class="modal-backdrop">
       <div class="modal-card" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <h2 class="modal-title">Add Holiday</h2>
@@ -275,13 +275,20 @@
                 >
                   ⏭ Tomorrow
                 </button>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  (click)="setNextWeekFromToday()"
+                >
+                  📆 Next 7 Days
+                </button>
               </div>
             </div>
 
-            <!-- Date Input -->
+            <!-- Start Date Input -->
             <div class="form-group">
               <label class="form-label" for="holiday-date">
-                Date <span class="required">*</span>
+                Start Date <span class="required">*</span>
               </label>
               <input
                 id="holiday-date"
@@ -293,6 +300,29 @@
                 required
               />
               <span class="form-hint">Selected weekday: <strong>{{ getDayName(newDate()) || '—' }}</strong></span>
+            </div>
+
+            <!-- Optional End Date Input (Multi-day range) -->
+            <div class="form-group">
+              <label class="form-label" for="holiday-end-date">
+                End Date <span class="form-hint">(optional, for multiple days)</span>
+              </label>
+              <input
+                id="holiday-end-date"
+                type="date"
+                class="form-control"
+                [min]="newDate()"
+                [ngModel]="newEndDate()"
+                (ngModelChange)="newEndDate.set($event)"
+                name="newEndDate"
+              />
+              @if (selectedDates().length > 1) {
+                <span class="range-summary-pill">
+                  📆 {{ selectedDates().length }} days will be added ({{ selectedDates()[0] }} &rarr; {{ selectedDates()[selectedDates().length - 1] }})
+                </span>
+              } @else if (newEndDate()) {
+                <span class="form-hint">Selected end weekday: <strong>{{ getDayName(newEndDate()) || '—' }}</strong></span>
+              }
             </div>
 
             <!-- Name / Description Input -->

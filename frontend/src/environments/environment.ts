@@ -58,7 +58,7 @@ export const environment = {
       localStorage.removeItem('iot_api_key');
     }
   },
-  version: 'v11.1.10',
+  version: 'v11.2.0',
   timezone: 'Europe/Madrid',
   dateFormat: 'dd-MM-yyyy HH:mm',
 };

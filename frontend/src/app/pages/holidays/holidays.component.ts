@@ -1,6 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { catchError, forkJoin, of } from 'rxjs';
 import { Holiday, HolidaysService } from '../../services/holidays.service';
 import { ConfirmModalComponent } from '../../components/confirm-modal/confirm-modal.component';
 
@@ -55,8 +56,28 @@ export class HolidaysComponent implements OnInit {
   ];
 
   newDate = signal<string>('');
+  newEndDate = signal<string>('');
   newName = signal<string>('');
   formError = signal<string | null>(null);
+
+  readonly selectedDates = computed<string[]>(() => {
+    const startStr = this.newDate().trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startStr)) return [];
+    const endStr = this.newEndDate().trim();
+    if (!endStr || endStr === startStr) return [startStr];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(endStr) || endStr < startStr) return [];
+
+    const [sy, sm, sd] = startStr.split('-').map(Number);
+    const [ey, em, ed] = endStr.split('-').map(Number);
+    const cur = new Date(sy, sm - 1, sd);
+    const end = new Date(ey, em - 1, ed);
+    const result: string[] = [];
+    while (cur <= end && result.length <= 366) {
+      result.push(this.formatDateIso(cur));
+      cur.setDate(cur.getDate() + 1);
+    }
+    return result;
+  });
 
   successMessage = signal<string | null>(null);
   errorMessage = signal<string | null>(null);
@@ -149,6 +170,7 @@ export class HolidaysComponent implements OnInit {
 
   openAddModal(): void {
     this.newDate.set(this.getTodayIso());
+    this.newEndDate.set('');
     this.newName.set('');
     this.formError.set(null);
     this.isAddModalOpen.set(true);
@@ -159,8 +181,20 @@ export class HolidaysComponent implements OnInit {
     d.setDate(d.getDate() + offsetDays);
     const dateStr = this.formatDateIso(d);
     this.newDate.set(dateStr);
-    if (!this.newName().trim()) {
+    this.newEndDate.set('');
+    if (!this.newName().trim() || this.newName().startsWith('Holiday (')) {
       this.newName.set(offsetDays === 0 ? 'Holiday (Today)' : offsetDays === 1 ? 'Holiday (Tomorrow)' : '');
+    }
+  }
+
+  setNextWeekFromToday(): void {
+    const start = new Date();
+    const end = new Date(start);
+    end.setDate(end.getDate() + 6);
+    this.newDate.set(this.formatDateIso(start));
+    this.newEndDate.set(this.formatDateIso(end));
+    if (!this.newName().trim() || this.newName().startsWith('Holiday (')) {
+      this.newName.set('Holiday (Next 7 days)');
     }
   }
 
@@ -176,26 +210,85 @@ export class HolidaysComponent implements OnInit {
       return;
     }
 
+    const endStr = this.newEndDate().trim();
+    if (endStr) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(endStr)) {
+        this.formError.set('Invalid end date format. Use YYYY-MM-DD.');
+        return;
+      }
+      if (endStr < dateStr) {
+        this.formError.set('End date must be on or after start date.');
+        return;
+      }
+    }
+
+    const dates = this.selectedDates();
+    if (dates.length === 0) {
+      this.formError.set('Invalid date range.');
+      return;
+    }
+    if (dates.length > 366) {
+      this.formError.set('Date range cannot exceed 366 days.');
+      return;
+    }
+
     this.saving.set(true);
     this.formError.set(null);
+    const holidayName = this.newName().trim() || undefined;
 
-    this.holidaysService
-      .createHoliday({
-        date: dateStr,
-        name: this.newName().trim() || undefined,
-      })
-      .subscribe({
-        next: (res) => {
-          this.saving.set(false);
-          this.isAddModalOpen.set(false);
-          this.setSuccess(`Holiday for ${dateStr} added successfully.`);
-          this.loadHolidays();
-        },
-        error: (err) => {
-          this.saving.set(false);
-          this.formError.set(err?.error?.detail || 'Error creating holiday.');
-        },
-      });
+    if (dates.length === 1) {
+      this.holidaysService
+        .createHoliday({
+          date: dates[0],
+          name: holidayName,
+        })
+        .subscribe({
+          next: () => {
+            this.saving.set(false);
+            this.isAddModalOpen.set(false);
+            this.setSuccess(`Holiday for ${dates[0]} added successfully.`);
+            this.loadHolidays();
+          },
+          error: (err) => {
+            this.saving.set(false);
+            this.formError.set(err?.error?.detail || 'Error creating holiday.');
+          },
+        });
+      return;
+    }
+
+    forkJoin(
+      dates.map((d) =>
+        this.holidaysService.createHoliday({ date: d, name: holidayName }).pipe(
+          catchError((err) => of({ __error: true as const, date: d, detail: err?.error?.detail }))
+        )
+      )
+    ).subscribe({
+      next: (results) => {
+        this.saving.set(false);
+        const failures = results.filter((r): r is { __error: true; date: string; detail: any } => '__error' in r);
+        const createdCount = results.length - failures.length;
+
+        if (createdCount === 0) {
+          this.formError.set(failures[0]?.detail || 'Error creating holidays for the selected range.');
+          return;
+        }
+
+        this.isAddModalOpen.set(false);
+        if (failures.length > 0) {
+          this.setSuccess(
+            `Added ${createdCount} holiday(s) (${dates[0]} to ${dates[dates.length - 1]}). ${failures.length} skipped (already exists or failed).`
+          );
+        } else {
+          this.setSuccess(`Added ${createdCount} holidays (${dates[0]} to ${dates[dates.length - 1]}).`);
+        }
+        this.loadHolidays();
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.formError.set(err?.error?.detail || 'Error creating holidays.');
+      },
+    });
   }
 
   openDeleteModal(h: Holiday): void {

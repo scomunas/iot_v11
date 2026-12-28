@@ -1478,7 +1478,7 @@
 
   <!-- Use Case Create / Edit Modal -->
   @if (isModalOpen()) {
-    <div class="modal-backdrop" (click)="closeModal()">
+    <div class="modal-backdrop">
       <div class="modal-dialog" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <h2 class="modal-title">
@@ -1548,7 +1548,7 @@
 
   <!-- Device Create / Edit Modal -->
   @if (isDeviceModalOpen()) {
-    <div class="modal-backdrop" (click)="closeDeviceModal()">
+    <div class="modal-backdrop">
       <div class="modal-dialog" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <h2 class="modal-title">
@@ -1633,7 +1633,7 @@
 
   <!-- Test Use Case Modal (Allows configuring parameters before execution) -->
   @if (isTestModalOpen() && testingUseCase(); as uc) {
-    <div class="modal-backdrop" (click)="closeTestModal()">
+    <div class="modal-backdrop">
       <div class="modal-dialog" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <div>

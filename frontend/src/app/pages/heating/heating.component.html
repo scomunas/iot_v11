@@ -721,7 +721,7 @@
 <!-- MODAL: CREATE / EDIT HEATING MAP -->
 <!-- ========================================================================= -->
 @if (isMapModalOpen()) {
-  <div class="modal-backdrop" (click)="closeMapModal()">
+  <div class="modal-backdrop">
     <div class="modal-content modal-lg" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <div class="modal-title-with-icon">
@@ -842,7 +842,7 @@
 <!-- MODAL: CREATE / EDIT SCHEDULE -->
 <!-- ========================================================================= -->
 @if (isScheduleModalOpen()) {
-  <div class="modal-backdrop" (click)="closeScheduleModal()">
+  <div class="modal-backdrop">
     <div class="modal-content" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <div class="modal-title-with-icon">
@@ -944,7 +944,7 @@
 <!-- MODAL: CREATE / EDIT EVENT DEFINITION -->
 <!-- ========================================================================= -->
 @if (isEventModalOpen()) {
-  <div class="modal-backdrop" (click)="closeEventModal()">
+  <div class="modal-backdrop">
     <div class="modal-content" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <div class="modal-title-with-icon">
@@ -1054,7 +1054,7 @@
 <!-- MODAL: DEACTIVATE UNTIL -->
 <!-- ========================================================================= -->
 @if (isDeactivateModalOpen()) {
-  <div class="modal-backdrop" (click)="closeDeactivateModal()">
+  <div class="modal-backdrop">
     <div class="modal-content" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <div class="modal-title-with-icon">
@@ -1170,7 +1170,7 @@
 <!-- MODAL: CONFIGURE DAY PARTS (HEATING CALENDAR) -->
 <!-- ========================================================================= -->
 @if (isDayModalOpen() && editingDay()) {
-  <div class="modal-backdrop" (click)="closeDayModal()">
+  <div class="modal-backdrop">
     <div class="modal-content modal-lg" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <div class="modal-title-with-icon">
@@ -1313,7 +1313,7 @@
 
 <!-- MODAL: HEATING GLOBAL SETTINGS -->
 @if (isSettingsModalOpen()) {
-  <div class="modal-overlay" (click)="closeHeatingSettingsModal()">
+  <div class="modal-overlay">
     <div class="modal-card modal-md" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <div class="modal-title-with-icon">

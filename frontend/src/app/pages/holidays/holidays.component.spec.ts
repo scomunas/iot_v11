@@ -100,6 +100,42 @@ describe('HolidaysComponent', () => {
     expect(component.isAddModalOpen()).toBe(false);
   });
 
+  it('should select next 7 days from today and create 7 individual holiday entries', () => {
+    component.openAddModal();
+    component.setNextWeekFromToday();
+
+    const dates = component.selectedDates();
+    expect(dates.length).toBe(7);
+    expect(component.newName()).toBe('Holiday (Next 7 days)');
+
+    component.saveHoliday();
+    expect(mockHolidaysService.createHoliday).toHaveBeenCalledTimes(7);
+    for (const d of dates) {
+      expect(mockHolidaysService.createHoliday).toHaveBeenCalledWith({
+        date: d,
+        name: 'Holiday (Next 7 days)',
+      });
+    }
+    expect(component.isAddModalOpen()).toBe(false);
+  });
+
+  it('should validate end date before start date and save custom multi-day range', () => {
+    component.newDate.set('2026-08-10');
+    component.newEndDate.set('2026-08-08');
+    component.saveHoliday();
+    expect(component.formError()).toBe('End date must be on or after start date.');
+    expect(mockHolidaysService.createHoliday).not.toHaveBeenCalled();
+
+    component.newEndDate.set('2026-08-12');
+    component.newName.set('Mini Break');
+    component.saveHoliday();
+
+    expect(mockHolidaysService.createHoliday).toHaveBeenCalledTimes(3);
+    expect(mockHolidaysService.createHoliday).toHaveBeenCalledWith({ date: '2026-08-10', name: 'Mini Break' });
+    expect(mockHolidaysService.createHoliday).toHaveBeenCalledWith({ date: '2026-08-11', name: 'Mini Break' });
+    expect(mockHolidaysService.createHoliday).toHaveBeenCalledWith({ date: '2026-08-12', name: 'Mini Break' });
+  });
+
   it('should open delete modal and confirm deletion', () => {
     const toDelete = mockHolidays.holidays[0];
     component.openDeleteModal(toDelete);

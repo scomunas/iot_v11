@@ -653,7 +653,22 @@
 
   .quick-pick-row {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.5rem;
+  }
+
+  .range-summary-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.14);
+    border: 1px solid rgba(59, 130, 246, 0.35);
+    border-radius: 0.375rem;
+    padding: 0.3rem 0.6rem;
+    margin-top: 0.15rem;
   }
 }
 
