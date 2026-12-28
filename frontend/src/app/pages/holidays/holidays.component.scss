@@ -701,3 +701,28 @@
 .text-muted {
   color: var(--text-muted);
 }
+
+@media (max-width: 768px) {
+  .page-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.875rem;
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      width: 100%;
+
+      .btn {
+        flex: 1 1 0;
+        min-width: 0;
+        white-space: normal;
+        text-align: center;
+        justify-content: center;
+        padding: 0.5rem 0.65rem;
+        min-height: 44px;
+      }
+    }
+  }
+}
